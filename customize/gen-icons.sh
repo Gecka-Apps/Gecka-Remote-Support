@@ -74,6 +74,21 @@ gen_set() { # gen_set <icon-light.svg> <icon-dark.svg> <logo-light.svg> <logo-da
             -gravity center -background none -extent 256x256 "$OUT/res/tray-$c.png"
     done
 
+    # Linux: same mark as a symbolic icon, cropped to its edges. Only the paths are
+    # kept, a desktop that repaints the icon would fill the background square.
+    local vx vy w h x y
+    read -r vx vy < <(sed -n 's/.*viewBox="\([0-9.]*\) \([0-9.]*\) .*/\1 \2/p' "$ICON_LIGHT")
+    IFS='x+' read -r w h x y < <(convert "$TMP/mark-black-1024.png" -format '%@' info:)
+    {
+        awk -v vx="$vx" -v vy="$vy" -v w="$w" -v h="$h" -v x="$x" -v y="$y" 'BEGIN {
+            s = w > h ? w : h
+            printf "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"16\" height=\"16\" viewBox=\"%.1f %.1f %.1f %.1f\">\n",
+                vx + (x - (s - w) / 2) / 2, vy + (y - (s - h) / 2) / 2, s / 2, s / 2 }'
+        echo '<style id="current-color-scheme" type="text/css">.ColorScheme-Text { color: #000000; }</style>'
+        grep -o '<path d="[^"]*"' "$ICON_LIGHT" | sed 's|$| class="ColorScheme-Text" fill="currentColor"/>|'
+        echo '</svg>'
+    } > "$OUT/res/tray-symbolic.svg"
+
     # macOS menubar: black mark for light menubar, white mark for dark menubar
     render "$ICON_LIGHT" 48 "$OUT/res/mac-tray-light-x2.png"
     render "$ICON_DARK" 60 "$OUT/res/mac-tray-dark-x2.png"

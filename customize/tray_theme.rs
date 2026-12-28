@@ -1,5 +1,5 @@
-//! Tray icon that follows the theme of the taskbar: white mark on a dark one,
-//! black mark on a light one.
+//! Tray icon that follows the taskbar: white mark on a dark one, black mark on a
+//! light one. Linux desktops paint it themselves, in the color of their bar.
 
 use hbb_common::log;
 use image::{imageops::FilterType, DynamicImage};
@@ -67,6 +67,10 @@ impl Watcher {
         let Some(light) = self.themes.try_iter().last() else {
             return;
         };
+        #[cfg(target_os = "linux")]
+        if platform::set_symbolic_icon(tray, light) {
+            return;
+        }
         let Some(image) = render(light) else {
             return;
         };
@@ -112,6 +116,33 @@ mod platform {
     use std::time::Duration;
 
     const TIMEOUT: Duration = Duration::from_secs(2);
+    const SYMBOLIC: &str = include_str!("../res/tray-symbolic.svg");
+
+    /// The color of the bar cannot be told from the theme, extensions change it.
+    /// GNOME repaints a file named `-symbolic.svg` in the color of its bar, KDE one
+    /// with a `ColorScheme-Text` style. `light` is for desktops that do neither.
+    pub fn set_symbolic_icon(tray: &tray_icon::TrayIcon, light: bool) -> bool {
+        let Some(dir) = std::env::var_os("XDG_RUNTIME_DIR") else {
+            return false;
+        };
+        let (name, color) = if light {
+            ("light", "#000000")
+        } else {
+            ("dark", "#ffffff")
+        };
+        let app = crate::get_app_name().to_lowercase();
+        let path = std::path::Path::new(&dir).join(format!("{app}-tray-{name}-symbolic.svg"));
+        if let Err(err) = std::fs::write(&path, SYMBOLIC.replace("#000000", color)) {
+            hbb_common::log::error!("Failed to write the tray icon: {}", err);
+            return false;
+        }
+        // The crate only takes pixels, the indicator behind it takes a path.
+        unsafe {
+            let indicator = tray.app_indicator().cast_mut();
+            (*indicator).set_icon_full(&path.to_string_lossy(), "tray icon");
+        }
+        true
+    }
 
     pub fn icon_size() -> u32 {
         48
