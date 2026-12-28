@@ -1,0 +1,3 @@
+# Keys the Windows updater trusts: <id> <Ed25519 public key>. See sign-update.py.
+gecka-2026-main 081ed7b741f1f49a95c127ecab3a2ad59c8844eeb5617fd0c4af90cd3f5424e5
+gecka-2026-backup 85188c7307aaea908cb63f77f169456927f0fe3d392bf5bff15726d463d81667
