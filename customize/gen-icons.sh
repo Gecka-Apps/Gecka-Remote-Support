@@ -6,8 +6,8 @@
 #   icons-quick/  Gecka Quick Support  - lifebuoy in the gecko ring
 #
 # Per-set sources (customize/branding/), monochrome marks on transparent bg:
-#   <icon-light>  - black mark  -> tray on light menubar, master for shapes
-#   <icon-dark>   - white mark  -> launcher icon (on BG_COLOR), tray on dark
+#   <icon-light>  - black mark  -> tray on a light bar, master for shapes
+#   <icon-dark>   - white mark  -> launcher icon (on BG_COLOR), tray on a dark bar
 #   <logo-light>  - horizontal logo, dark text  -> in-app logo (light theme)
 #   <logo-dark>   - horizontal logo, light text -> in-app logo (dark theme)
 #
@@ -66,6 +66,13 @@ gen_set() { # gen_set <icon-light.svg> <icon-dark.svg> <logo-light.svg> <logo-da
 
     # macOS app icon: square with ~10% margin, macOS style
     convert "$TMP/icon-1024.png" -resize 824x824 -gravity center -background none -extent 1024x1024 "$OUT/res/mac-icon.png"
+
+    # Tray: bare mark, edge to edge, picked by src/tray_theme.rs
+    local c
+    for c in white black; do
+        convert "$TMP/mark-$c-1024.png" -trim +repage -resize 256x256 \
+            -gravity center -background none -extent 256x256 "$OUT/res/tray-$c.png"
+    done
 
     # macOS menubar: black mark for light menubar, white mark for dark menubar
     render "$ICON_LIGHT" 48 "$OUT/res/mac-tray-light-x2.png"

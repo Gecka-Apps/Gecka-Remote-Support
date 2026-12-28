@@ -427,6 +427,17 @@ echo "== Icons & logos =="
 command cp -r "$ICONS_DIR/res/." res/
 command cp -r "$ICONS_DIR/flutter/." flutter/
 
+echo "== Tray icon =="
+# Upstream shrinks the launcher icon, square background included. Ours is the bare
+# mark, white or black after the theme of the taskbar.
+command cp customize/tray_theme.rs src/tray_theme.rs
+subst src/lib.rs 'mod tray;' 'mod tray; #[cfg(not(any(target_os = "android", target_os = "ios")))] mod tray_theme;'
+subst src/tray.rs 'let image = load_icon_from_asset()' 'let image = crate::tray_theme::load_icon()'
+subst src/tray.rs 'event_loop.run(move |event, _, control_flow| {' \
+    '#[cfg(not(target_os = "macos"))] let tray_theme = crate::tray_theme::Watcher::start(); event_loop.run(move |event, _, control_flow| {'
+subst src/tray.rs '*control_flow = ControlFlow::WaitUntil(' \
+    '#[cfg(not(target_os = "macos"))] tray_theme.apply(&_tray_icon); *control_flow = ControlFlow::WaitUntil('
+
 if [ "$VARIANT" = "quick" ]; then
     echo "== Incoming-only hard setting =="
     # Force conn-type=incoming into HARD_SETTINGS at startup: upstream's
