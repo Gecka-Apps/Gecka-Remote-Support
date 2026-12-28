@@ -57,6 +57,20 @@ Binaries are Authenticode-signed with the Gecka code-signing certificate, issued
 - **Trust Gecka on this machine:** import `gecka-ca.crt` into *Trusted Root Certification Authorities* (double-click → Install Certificate → Local Machine → Trusted Root Certification Authorities). The publisher then shows as Gecka and the block goes away.
 - **Managed fleet:** deploy `gecka-ca.crt` to *Trusted Root Certification Authorities* by GPO (Computer Configuration → Policies → Windows Settings → Security Settings → Public Key Policies). Gecka apps install with no warning across all machines.
 
+#### Automatic updates
+
+Once installed, both apps update themselves from this page, without asking and never during a session. They only install versions signed by Gecka. The **Auto update** option in the general settings turns this off. The portable version does not update itself: download it again.
+
+Versions up to 1.4.9 do not have this feature and need one last manual update.
+
+To turn updates off for a whole machine, install the MSI with `AUTOUPDATE=0`:
+
+```bat
+msiexec /i geckaquicksupport-windows-x86_64.msi /qn AUTOUPDATE=0
+```
+
+On a managed fleet, push the same value by GPO: `AUTOUPDATE` set to `0` in `HKLM\Software\GeckaQuickSupport` or `HKLM\Software\GeckaRemoteSupport`.
+
 ### macOS
 
 Builds are ad-hoc signed, so Apple Silicon does not flag them as "damaged", but they are not notarized (no paid Apple Developer account), so Gatekeeper reports an unidentified developer. To open the app:
@@ -68,6 +82,8 @@ Builds are ad-hoc signed, so Apple Silicon does not flag them as "damaged", but 
 ### Android
 
 APKs are signed with Gecka's own key, not Google Play. Enable **Install unknown apps** for your browser or file manager, then open the APK. Play Protect may warn; choose to install anyway.
+
+To receive updates, install the apps from our F-Droid repository instead: [fdroid.gecka.nc](https://fdroid.gecka.nc).
 
 ### Linux
 

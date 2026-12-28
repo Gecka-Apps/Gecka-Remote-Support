@@ -57,6 +57,20 @@ Les binaires sont signés (Authenticode) avec le certificat de signature de code
 - **Faire confiance à Gecka sur ce poste :** importez `gecka-ca.crt` dans *Autorités de certification racines de confiance* (double-clic → Installer le certificat → Ordinateur local → Autorités de certification racines de confiance). L'éditeur s'affiche alors comme Gecka et le blocage disparaît.
 - **Parc géré :** déployez `gecka-ca.crt` dans *Autorités de certification racines de confiance* par GPO (Configuration ordinateur → Stratégies → Paramètres Windows → Paramètres de sécurité → Stratégies de clé publique). Les apps Gecka s'installent sans avertissement sur tous les postes.
 
+#### Mises à jour automatiques
+
+Une fois installées, les deux apps se mettent à jour seules depuis cette page, sans rien demander et jamais pendant une session. Elles n'installent que les versions signées par Gecka. L'option **Installer les mises à jour automatiquement** des réglages généraux permet de refuser. La version portable ne se met pas à jour : téléchargez-la à nouveau.
+
+Les versions jusqu'à la 1.4.9 n'ont pas cette fonction et doivent être mises à jour une dernière fois à la main.
+
+Pour couper les mises à jour sur tout un poste, installez le MSI avec `AUTOUPDATE=0` :
+
+```bat
+msiexec /i geckaquicksupport-windows-x86_64.msi /qn AUTOUPDATE=0
+```
+
+Sur un parc géré, la même valeur se pousse par GPO : `AUTOUPDATE` à `0` dans `HKLM\Software\GeckaQuickSupport` ou `HKLM\Software\GeckaRemoteSupport`.
+
 ### macOS
 
 Les builds sont signés en ad-hoc, pour qu'Apple Silicon ne les signale pas comme « endommagés », mais ils ne sont pas notarisés (pas de compte Apple Developer payant) : Gatekeeper indique donc un développeur non identifié. Pour ouvrir l'app :
@@ -68,6 +82,8 @@ Les builds sont signés en ad-hoc, pour qu'Apple Silicon ne les signale pas comm
 ### Android
 
 Les APK sont signés avec la clé propre de Gecka, pas via Google Play. Activez **Installer des applications inconnues** pour votre navigateur ou gestionnaire de fichiers, puis ouvrez l'APK. Play Protect peut avertir ; choisissez d'installer quand même.
+
+Pour recevoir les mises à jour, installez plutôt les apps depuis notre dépôt F-Droid : [fdroid.gecka.nc](https://fdroid.gecka.nc).
 
 ### Linux
 
