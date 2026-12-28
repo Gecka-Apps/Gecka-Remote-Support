@@ -274,16 +274,21 @@ subst "$DESKTOP_SETTINGS" \
 # source patch is needed - we only ship the assets below. gen-icons.sh emits
 # logo.png + logo_dark.png; light UI falls back to logo.png.
 
-echo "== Disable upstream update check =="
+echo "== Disable upstream updates =="
 # The built-in update check POSTs to api.rustdesk.com and, when a newer RustDesk
 # release exists, points users at rustdesk.com downloads (not ours) while
 # sending a device fingerprint. Force it off for every variant through
 # OVERWRITE_LOCAL_SETTINGS (read first by LocalConfig::get_option), injected at
 # the top of load_custom_client() like the incoming-only variant does.
+# allow-auto-update is a separate path: the Windows service checks and downloads
+# the official RustDesk by itself, without looking at enable-check-update.
 UPD_NEEDLE='pub fn load_custom_client() {'
 grep -qF "$UPD_NEEDLE" src/common.rs || fail "load_custom_client signature moved in src/common.rs"
-FROM="$UPD_NEEDLE" perl -0pi -e 's/\Q$ENV{FROM}\E/$ENV{FROM}\n    \/\/ gecka: disable upstream update check (leaks to api.rustdesk.com)\n    config::OVERWRITE_LOCAL_SETTINGS\n        .write()\n        .unwrap()\n        .insert("enable-check-update".to_owned(), "N".to_owned());/' src/common.rs
+FROM="$UPD_NEEDLE" perl -0pi -e 's/\Q$ENV{FROM}\E/$ENV{FROM}\n    \/\/ gecka: disable upstream update check (leaks to api.rustdesk.com)\n    config::OVERWRITE_LOCAL_SETTINGS\n        .write()\n        .unwrap()\n        .insert("enable-check-update".to_owned(), "N".to_owned());\n    config::OVERWRITE_SETTINGS\n        .write()\n        .unwrap()\n        .insert("allow-auto-update".to_owned(), "N".to_owned());/' src/common.rs
 grep -qF 'gecka: disable upstream update check' src/common.rs || fail "update-check disable injection had no effect"
+subst "$DESKTOP_SETTINGS" \
+    'final showAutoUpdate = (isWindows && bind.mainIsInstalled()) ||' \
+    'final showAutoUpdate = (isWindows && bind.mainIsInstalled() && !bind.isCustomClient()) ||'
 
 echo "== Icons & logos =="
 command cp -r "$ICONS_DIR/res/." res/
