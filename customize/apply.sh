@@ -97,6 +97,19 @@ while read -r key_id key_hex _; do
 done < <(tr -d '\r' < "$UPDATE_KEYS")
 [ "$KEYS_COUNT" -eq 2 ] || fail "$UPDATE_KEYS must hold the signing key and its backup, found $KEYS_COUNT"
 
+# Release version, from the tag being built: X.Y.Z is the upstream version, X.Y.Z.N
+# (N from 1 to 9) a Gecka revision of it. Tags with a hyphen are test builds.
+CARGO_VERSION="$(sed -n 's/^version = "\([0-9.]*\)".*/\1/p' Cargo.toml | head -n1)"
+[ -n "$CARGO_VERSION" ] || fail "version not found in Cargo.toml"
+RELEASE_VERSION="${GECKA_RELEASE:-$CARGO_VERSION}"
+RELEASE_VERSION="${RELEASE_VERSION#v}"
+case "$RELEASE_VERSION" in *-*) RELEASE_VERSION="$CARGO_VERSION" ;; esac
+[[ "$RELEASE_VERSION" =~ ^([0-9]+\.[0-9]+\.[0-9]+)(\.([1-9]))?$ ]] \
+    || fail "release $RELEASE_VERSION is neither X.Y.Z nor X.Y.Z.N"
+[ "${BASH_REMATCH[1]}" = "$CARGO_VERSION" ] \
+    || fail "release $RELEASE_VERSION does not match version $CARGO_VERSION in Cargo.toml"
+REVISION="${BASH_REMATCH[3]:-0}"
+
 # Fixed-string replace; fails if the needle is absent (upstream drift guard).
 subst() { # subst <file> <old> <new>
     [ -f "$1" ] || fail "missing file: $1"
@@ -138,6 +151,18 @@ subst "$HBB_CFG" \
 subst "$HBB_CFG" \
     'pub static ref APP_NAME: RwLock<String> = RwLock::new("RustDesk".to_owned());' \
     "pub static ref APP_NAME: RwLock<String> = RwLock::new(\"$APP_NAME\".to_owned());"
+
+echo "== Version ($RELEASE_VERSION) =="
+# Android and the Linux packages only upgrade to a higher number. The build number
+# is the upstream one times ten plus the revision, Android derives versionCode from it.
+BUILD_NUMBER="$(sed -n 's/^version: [0-9.]*[+]\([0-9]*\).*/\1/p' flutter/pubspec.yaml)"
+[ -n "$BUILD_NUMBER" ] || fail "build number not found in flutter/pubspec.yaml"
+subst flutter/pubspec.yaml "version: $CARGO_VERSION+$BUILD_NUMBER" "version: $CARGO_VERSION+$((BUILD_NUMBER * 10 + REVISION))"
+subst flutter/android/app/build.gradle 'versionName flutterVersionName' "versionName \"$RELEASE_VERSION\""
+subst build.py '""" % (version, get_deb_arch(), get_deb_extra_depends())' "\"\"\" % (\"$RELEASE_VERSION\", get_deb_arch(), get_deb_extra_depends())"
+for f in res/rpm-flutter.spec res/rpm-flutter-suse.spec; do
+    subst "$f" "Version:    $CARGO_VERSION" "Version:    $RELEASE_VERSION"
+done
 
 echo "== Cargo.toml =="
 subst Cargo.toml 'name = "rustdesk"' "name = \"$PKG_NAME\""
@@ -334,25 +359,21 @@ subst res/msi/Package/Package.wxs \
     '<ComponentRef Id="Product.Registry.InstallFolder" />' \
     '<ComponentRef Id="Product.Registry.InstallFolder" /><ComponentRef Id="Product.Registry.AutoUpdate" />'
 
-# Version the updater compares with the latest release: the tag being built, so
-# that a Gecka fix on the same upstream version (v1.5.5-1 to -9) is offered.
-CARGO_VERSION="$(sed -n 's/^version = "\([0-9.]*\)".*/\1/p' Cargo.toml | head -n1)"
-[ -n "$CARGO_VERSION" ] || fail "version not found in Cargo.toml"
-RELEASE_VERSION="${GECKA_RELEASE:-$CARGO_VERSION}"
-RELEASE_VERSION="${RELEASE_VERSION#v}"
-if [[ "$RELEASE_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[1-9])?$ ]]; then
-    [ "${RELEASE_VERSION%-*}" = "$CARGO_VERSION" ] \
-        || fail "release $RELEASE_VERSION does not match version $CARGO_VERSION in Cargo.toml"
-else
-    RELEASE_VERSION="$CARGO_VERSION" # test tag
-fi
+# The updater compares release versions, which may carry a Gecka revision.
+cat >> src/common.rs <<'EOF'
+
+/// Orders X.Y.Z and X.Y.Z.N, N being a Gecka revision of the same upstream version.
+fn release_version_number(v: &str) -> i64 {
+    let parts = v.split('.').collect::<Vec<_>>();
+    let base = parts[..parts.len().min(3)].join(".");
+    get_version_number(&format!("{}-{}", base, parts.get(3).unwrap_or(&"0")))
+}
+EOF
 subst src/common.rs \
     'get_version_number(&latest_release_version) > get_version_number(crate::VERSION)' \
-    "get_version_number(&latest_release_version) > get_version_number(\"$RELEASE_VERSION\")"
-subst src/common.rs \
-    "let segments = display_version.split('.').collect::<Vec<_>>();" \
-    "let (base, revision) = display_version.split_once('-').unwrap_or((display_version, \"1\")); let segments = base.split('.').collect::<Vec<_>>();"
-subst src/common.rs 'if segments.len() != 3' "if !matches!(revision.as_bytes(), [b'1'..=b'9']) || segments.len() != 3"
+    "release_version_number(&latest_release_version) > release_version_number(\"$RELEASE_VERSION\")"
+subst src/common.rs 'if segments.len() != 3' \
+    "if !(segments.len() == 3 || (segments.len() == 4 && matches!(segments[3].as_bytes(), [b'1'..=b'9'])))"
 
 # releases/latest redirects to the tag page: following it gives the latest tag
 # without the GitHub API, whose anonymous quota is shared by a whole office.

@@ -37,7 +37,7 @@ REPO = "Gecka-Apps/Gecka-Remote-Support"
 RELEASES = f"https://github.com/{REPO}/releases/download"
 PACKAGES = ("geckaremotesupport", "geckaquicksupport")
 KEYS_FILE = CUSTOMIZE / "update-keys"
-TAG = re.compile(r"v(\d+\.\d+\.\d+(?:-[1-9])?)")
+TAG = re.compile(r"v(\d+\.\d+\.\d+(?:\.[1-9])?)")
 
 
 def public_hex(private):
@@ -80,7 +80,7 @@ def keygen(args):
 def sign(args):
     match = TAG.fullmatch(args.tag)
     if not match:
-        sys.exit("clients only accept tags like v1.5.5 or v1.5.5-1")
+        sys.exit("clients only accept tags like v1.5.5 or v1.5.5.1")
     version = match.group(1)
     names = {package: f"{package}-windows-x86_64.exe" for package in PACKAGES}
     missing = [name for name in names.values() if not (args.tested / name).is_file()]

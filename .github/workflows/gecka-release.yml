@@ -1,8 +1,11 @@
 name: Gecka release builds
 
-# Tag-driven release pipeline. Push a tag (e.g. v1.4.7-1) and this builds
-# every platform for both apps and publishes them to a GitHub release
-# attached to that tag.
+# Tag-driven release pipeline. Push a tag and this builds every platform for
+# both apps and publishes them to a GitHub release attached to that tag.
+#
+#   v1.5.5        upstream version
+#   v1.5.5.1      Gecka revision of it, from 1 to 9
+#   v1.5.5-test1  test build, ignored by the updater and F-Droid
 #
 #   full  - Gecka Remote Support, the complete client (technician side)
 #   quick - Gecka Quick Support, the incoming-only support client
