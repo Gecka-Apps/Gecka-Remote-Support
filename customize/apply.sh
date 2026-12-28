@@ -148,10 +148,11 @@ subst build.py '{flutter_build_dir_2}/rustdesk.exe' "{flutter_build_dir_2}/$WIN_
 subst build.py 'RustDesk.exe' "$WIN_EXE"
 subst build.py 'RustDesk.app' "$APP_NAME.app"
 # Protect names that match real upstream artifacts (cargo lib/crate names).
-perl -pi -e 's/librustdesk/__KEEP_LIB__/g; s/rustdesk-portable-packer/__KEEP_PACKER__/g' build.py
+# rustdesk-org is the GitHub organisation libdrmtap is fetched from.
+perl -pi -e 's/librustdesk/__KEEP_LIB__/g; s/rustdesk-portable-packer/__KEEP_PACKER__/g; s/rustdesk-org/__KEEP_ORG__/g' build.py
 FROM='rustdesk' TO="$PKG_NAME" perl -pi -e 's/\Q$ENV{FROM}\E/$ENV{TO}/g' build.py
 FROM='RustDesk' TO="$APP_NAME" perl -pi -e 's/\Q$ENV{FROM}\E/$ENV{TO}/g' build.py
-perl -pi -e 's/__KEEP_LIB__/librustdesk/g; s/__KEEP_PACKER__/rustdesk-portable-packer/g' build.py
+perl -pi -e 's/__KEEP_LIB__/librustdesk/g; s/__KEEP_PACKER__/rustdesk-portable-packer/g; s/__KEEP_ORG__/rustdesk-org/g' build.py
 
 echo "== Windows (flutter runner + MSI) =="
 subst flutter/windows/CMakeLists.txt 'set(BINARY_NAME "rustdesk")' "set(BINARY_NAME \"$APP_NAME\")"
@@ -168,6 +169,9 @@ subst res/msi/preprocess.py 'default="Purslane Tech Pte. Ltd."' "default=\"$COMP
 echo "== Linux (flutter runner) =="
 subst flutter/linux/CMakeLists.txt 'set(BINARY_NAME "rustdesk")' "set(BINARY_NAME \"$PKG_NAME\")"
 subst flutter/linux/CMakeLists.txt 'set(APPLICATION_ID "com.carriez.flutter_hbb")' "set(APPLICATION_ID \"$LINUX_APP_ID\")"
+# The service loads libdrmtap by absolute path: it must be the directory that
+# build.py and the rpm specs install it to once branded.
+subst libs/scrap/src/common/drmtap_dl.rs '"/usr/lib/rustdesk/libdrmtap.so.0"' "\"/usr/lib/$PKG_NAME/libdrmtap.so.0\""
 
 echo "== macOS =="
 XC=flutter/macos/Runner/Configs/AppInfo.xcconfig
@@ -310,9 +314,11 @@ for f in "res/$PKG_NAME.desktop" "res/$PKG_NAME-link.desktop" "res/$PKG_NAME.ser
     fi
 done
 # build.py may only keep protected crate names.
-if grep -F 'rustdesk' build.py | grep -vF 'librustdesk' | grep -vF 'rustdesk-portable-packer' | grep -q .; then
+if grep -F 'rustdesk' build.py | grep -vF 'librustdesk' | grep -vF 'rustdesk-portable-packer' | grep -vF 'rustdesk-org' | grep -q .; then
     fail "leftover rustdesk reference in build.py"
 fi
+grep -qF "DRMTAP_DLOPEN_MARKER = b'/usr/lib/$PKG_NAME/libdrmtap.so.0'" build.py \
+    || fail "build.py and drmtap_dl.rs disagree on the libdrmtap path"
 python3 -m py_compile build.py res/msi/preprocess.py 2>/dev/null \
     || python -m py_compile build.py res/msi/preprocess.py
 
