@@ -71,6 +71,11 @@ HOMEPAGE="https://gecka.nc"
 if [ -f "$REPO/customize/branding.env" ]; then . "$REPO/customize/branding.env"; fi
 RENDEZVOUS_SERVER="${GECKA_RENDEZVOUS_SERVER:?set GECKA_RENDEZVOUS_SERVER (env or customize/branding.env)}"
 RS_PUB_KEY="${GECKA_RS_PUB_KEY:?set GECKA_RS_PUB_KEY (env or customize/branding.env)}"
+# Public keys the Windows updater trusts, one "<id> <hex>" per line: the signing
+# key first, then its offline backup. See customize/sign-update.py.
+UPDATE_REPO_OWNER="Gecka-Apps"
+UPDATE_REPO_NAME="Gecka-Remote-Support"
+UPDATE_KEYS="${GECKA_UPDATE_KEYS:-$REPO/customize/update-keys}"
 
 MARKER=".gecka-customized"
 if [ -f "$MARKER" ]; then
@@ -79,6 +84,18 @@ if [ -f "$MARKER" ]; then
 fi
 
 fail() { echo "apply.sh: ERROR: $*" >&2; exit 1; }
+
+# Turned into Rust array entries here, before anything is modified.
+[ -f "$UPDATE_KEYS" ] || fail "missing $UPDATE_KEYS - create the keys with customize/sign-update.py keygen"
+KEYS_RS=""
+KEYS_COUNT=0
+while read -r key_id key_hex _; do
+    case "$key_id" in ''|'#'*) continue ;; esac
+    [[ "$key_id" =~ ^[a-z0-9-]+$ && "$key_hex" =~ ^[0-9a-f]{64}$ ]] || fail "malformed line in $UPDATE_KEYS: $key_id"
+    KEYS_RS+="TrustedUpdateKey { key_id: \"$key_id\", algorithm: SIGNATURE_ALGORITHM, public_key: [$(sed 's/../0x&,/g' <<< "$key_hex")] }, "
+    KEYS_COUNT=$((KEYS_COUNT + 1))
+done < <(tr -d '\r' < "$UPDATE_KEYS")
+[ "$KEYS_COUNT" -eq 2 ] || fail "$UPDATE_KEYS must hold the signing key and its backup, found $KEYS_COUNT"
 
 # Fixed-string replace; fails if the needle is absent (upstream drift guard).
 subst() { # subst <file> <old> <new>
@@ -274,21 +291,70 @@ subst "$DESKTOP_SETTINGS" \
 # source patch is needed - we only ship the assets below. gen-icons.sh emits
 # logo.png + logo_dark.png; light UI falls back to logo.png.
 
-echo "== Disable upstream updates =="
-# The built-in update check POSTs to api.rustdesk.com and, when a newer RustDesk
-# release exists, points users at rustdesk.com downloads (not ours) while
-# sending a device fingerprint. Force it off for every variant through
-# OVERWRITE_LOCAL_SETTINGS (read first by LocalConfig::get_option), injected at
-# the top of load_custom_client() like the incoming-only variant does.
-# allow-auto-update is a separate path: the Windows service checks and downloads
-# the official RustDesk by itself, without looking at enable-check-update.
+echo "== Updates =="
+# The startup check POSTs a device fingerprint to api.rustdesk.com and offers the
+# official RustDesk. It is forced off through OVERWRITE_LOCAL_SETTINGS, injected
+# at the top of load_custom_client().
+# The Windows service has its own updater (src/updater.rs). It is on by default,
+# pointed at our releases, and only installs what our keys signed.
 UPD_NEEDLE='pub fn load_custom_client() {'
 grep -qF "$UPD_NEEDLE" src/common.rs || fail "load_custom_client signature moved in src/common.rs"
-FROM="$UPD_NEEDLE" perl -0pi -e 's/\Q$ENV{FROM}\E/$ENV{FROM}\n    \/\/ gecka: disable upstream update check (leaks to api.rustdesk.com)\n    config::OVERWRITE_LOCAL_SETTINGS\n        .write()\n        .unwrap()\n        .insert("enable-check-update".to_owned(), "N".to_owned());\n    config::OVERWRITE_SETTINGS\n        .write()\n        .unwrap()\n        .insert("allow-auto-update".to_owned(), "N".to_owned());/' src/common.rs
-grep -qF 'gecka: disable upstream update check' src/common.rs || fail "update-check disable injection had no effect"
-subst "$DESKTOP_SETTINGS" \
-    'final showAutoUpdate = (isWindows && bind.mainIsInstalled()) ||' \
-    'final showAutoUpdate = (isWindows && bind.mainIsInstalled() && !bind.isCustomClient()) ||'
+FROM="$UPD_NEEDLE" perl -0pi -e 's/\Q$ENV{FROM}\E/$ENV{FROM}\n    \/\/ gecka: no startup check against api.rustdesk.com, service updates on by default\n    config::OVERWRITE_LOCAL_SETTINGS\n        .write()\n        .unwrap()\n        .insert("enable-check-update".to_owned(), "N".to_owned());\n    config::DEFAULT_SETTINGS\n        .write()\n        .unwrap()\n        .insert("allow-auto-update".to_owned(), "Y".to_owned());/' src/common.rs
+grep -qF 'gecka: no startup check' src/common.rs || fail "update settings injection had no effect"
+
+# Version the updater compares with the latest release: the tag being built, so
+# that a Gecka fix on the same upstream version (v1.5.5-1 to -9) is offered.
+CARGO_VERSION="$(sed -n 's/^version = "\([0-9.]*\)".*/\1/p' Cargo.toml | head -n1)"
+[ -n "$CARGO_VERSION" ] || fail "version not found in Cargo.toml"
+RELEASE_VERSION="${GECKA_RELEASE:-$CARGO_VERSION}"
+RELEASE_VERSION="${RELEASE_VERSION#v}"
+if [[ "$RELEASE_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[1-9])?$ ]]; then
+    [ "${RELEASE_VERSION%-*}" = "$CARGO_VERSION" ] \
+        || fail "release $RELEASE_VERSION does not match version $CARGO_VERSION in Cargo.toml"
+else
+    RELEASE_VERSION="$CARGO_VERSION" # test tag
+fi
+subst src/common.rs \
+    'get_version_number(&latest_release_version) > get_version_number(crate::VERSION)' \
+    "get_version_number(&latest_release_version) > get_version_number(\"$RELEASE_VERSION\")"
+subst src/common.rs \
+    "let segments = display_version.split('.').collect::<Vec<_>>();" \
+    "let (base, revision) = display_version.split_once('-').unwrap_or((display_version, \"1\")); let segments = base.split('.').collect::<Vec<_>>();"
+subst src/common.rs 'if segments.len() != 3' "if !matches!(revision.as_bytes(), [b'1'..=b'9']) || segments.len() != 3"
+
+# releases/latest redirects to the tag page: following it gives the latest tag
+# without the GitHub API, whose anonymous quota is shared by a whole office.
+subst src/common.rs 'let (request, url) =' 'let url ='
+subst src/common.rs \
+    'hbb_common::version_check_request(hbb_common::VER_TYPE_RUSTDESK_CLIENT.to_string());' \
+    "\"https://github.com/$UPDATE_REPO_OWNER/$UPDATE_REPO_NAME/releases/latest\".to_owned();"
+subst src/common.rs 'client.post(&url).json(&request).send().await' 'client.head(&url).send().await'
+subst src/common.rs 'response.bytes().await.map_err(|err| err.into())' 'Ok(response.url().to_string())'
+subst src/common.rs \
+    'fn process_software_update_check_response(bytes: Bytes) -> ResultType<()> {' \
+    'fn process_software_update_check_response(response_url: String) -> ResultType<()> {'
+subst src/common.rs 'let resp: hbb_common::VersionCheckResponse = serde_json::from_slice(&bytes)?;' ''
+subst src/common.rs 'let response_url = resp.url;' ''
+subst src/common.rs \
+    '["rustdesk", "rustdesk", "releases", "tag", release_id' \
+    "[\"$UPDATE_REPO_OWNER\", \"$UPDATE_REPO_NAME\", \"releases\", \"tag\", release_id"
+
+# Both products ship in the same release: each has its own manifest, and the
+# package id inside it is signed.
+ARTIFACT=src/updater/artifact.rs
+subst "$ARTIFACT" \
+    'format!("https://github.com/rustdesk/rustdesk/releases/download/{release_id}/");' \
+    "format!(\"https://github.com/$UPDATE_REPO_OWNER/$UPDATE_REPO_NAME/releases/download/{release_id}/\");"
+subst "$ARTIFACT" '{expected_artifact_url_prefix}rustdesk-update.json' "{expected_artifact_url_prefix}$PKG_NAME-update.json"
+subst "$ARTIFACT" 'if owner != "rustdesk"' "if owner != \"$UPDATE_REPO_OWNER\""
+subst "$ARTIFACT" '|| repo != "rustdesk"' "|| repo != \"$UPDATE_REPO_NAME\""
+subst src/update_metadata.rs 'PUBLIC_UPDATE_PACKAGE_ID: &str = "rustdesk";' "PUBLIC_UPDATE_PACKAGE_ID: &str = \"$PKG_NAME\";"
+
+TO="$KEYS_RS" perl -0pi -e \
+    's/(const TRUSTED_UPDATE_KEYS: &\[TrustedUpdateKey\] = &\[).*?\n\}\];/$1$ENV{TO}];/s' \
+    src/update_metadata.rs
+[ "$(grep -c 'key_id: "' src/update_metadata.rs)" -eq 1 ] && grep -qF "$KEYS_RS" src/update_metadata.rs \
+    || fail "update keys were not replaced"
 
 echo "== Icons & logos =="
 command cp -r "$ICONS_DIR/res/." res/

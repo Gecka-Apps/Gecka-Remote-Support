@@ -41,6 +41,7 @@ env:
   # Deployment target consumed by customize/apply.sh (repository variables).
   GECKA_RENDEZVOUS_SERVER: ${{ vars.GECKA_RENDEZVOUS_SERVER }}
   GECKA_RS_PUB_KEY: ${{ vars.GECKA_RS_PUB_KEY }}
+  GECKA_RELEASE: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || '' }}
   # Release notes: scam-warning banner (pinned to the tag) + link to the README.
   RELEASE_BODY: |
     ![Warning: you may be being scammed](https://raw.githubusercontent.com/Gecka-Apps/Gecka-Remote-Support/${{ github.ref_name }}/customize/branding/release-warning.png)
