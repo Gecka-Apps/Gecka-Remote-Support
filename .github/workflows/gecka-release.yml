@@ -883,3 +883,20 @@ jobs:
           name: android-${{ matrix.variant.id }}
           path: signed-apk/*-signed.apk
           if-no-files-found: error
+
+  fdroid:
+    name: update fdroid.gecka.nc
+    needs: [android]
+    # The F-Droid repository only takes plain vX.Y.Z tags, not test builds.
+    if: startsWith(github.ref, 'refs/tags/') && !contains(github.ref_name, '-')
+    runs-on: ubuntu-24.04
+    permissions: {}
+    steps:
+      # The pipeline downloads the APKs from the release: it only needs a signal.
+      - name: Start the pipeline of the F-Droid repository
+        env:
+          TOKEN: ${{ secrets.FDROID_TRIGGER_TOKEN }}
+        run: |
+          curl --fail --silent --show-error --retry 3 --max-time 30 --output /dev/null \
+            --form-string "token=$TOKEN" --form-string ref=main \
+            https://code.gaiac.io/api/v4/projects/258/trigger/pipeline
