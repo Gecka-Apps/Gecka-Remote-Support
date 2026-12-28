@@ -67,6 +67,7 @@ jobs:
     permissions: {}
     outputs:
       variants: ${{ steps.variants.outputs.json }}
+      title: ${{ steps.title.outputs.title }}
     steps:
       - id: variants
         env:
@@ -76,6 +77,15 @@ jobs:
             { id: "full", slug: "geckaremotesupport", app: "GeckaRemoteSupport" },
             { id: "quick", slug: "geckaquicksupport", app: "GeckaQuickSupport" }
           ] | map(select($app == "both" or .id == $app))' | sed 's/^/json=/' >> "$GITHUB_OUTPUT"
+
+      # actions/checkout can replace an annotated tag with its commit, which
+      # loses the message. A tag without a message gives its own name.
+      - id: title
+        if: startsWith(github.ref, 'refs/tags/')
+        run: |
+          git init -q tag && cd tag
+          git fetch -q --depth 1 --filter=tree:0 "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" "$GITHUB_REF:$GITHUB_REF"
+          git for-each-ref "$GITHUB_REF" --format='title=%(if:equals=tag)%(objecttype)%(then)%(contents:subject)%(else)%(refname:short)%(end)' >> "$GITHUB_OUTPUT"
 
   generate-bridge:
     uses: ./.github/workflows/bridge.yml
@@ -267,6 +277,7 @@ jobs:
         uses: softprops/action-gh-release@de2c0eb89ae2a093876385947365aca7b0e5f844 # v1
         with:
           tag_name: ${{ github.ref_name }}
+          name: ${{ needs.plan.outputs.title }}
           prerelease: false
           body: ${{ env.RELEASE_BODY }}
           files: out/*
@@ -418,6 +429,7 @@ jobs:
         uses: softprops/action-gh-release@de2c0eb89ae2a093876385947365aca7b0e5f844 # v1
         with:
           tag_name: ${{ github.ref_name }}
+          name: ${{ needs.plan.outputs.title }}
           prerelease: false
           body: ${{ env.RELEASE_BODY }}
           files: out/*
@@ -566,6 +578,7 @@ jobs:
         uses: softprops/action-gh-release@de2c0eb89ae2a093876385947365aca7b0e5f844 # v1
         with:
           tag_name: ${{ github.ref_name }}
+          name: ${{ needs.plan.outputs.title }}
           prerelease: false
           body: ${{ env.RELEASE_BODY }}
           files: out/*
@@ -896,6 +909,7 @@ jobs:
         uses: softprops/action-gh-release@de2c0eb89ae2a093876385947365aca7b0e5f844 # v1
         with:
           tag_name: ${{ github.ref_name }}
+          name: ${{ needs.plan.outputs.title }}
           prerelease: false
           body: ${{ env.RELEASE_BODY }}
           files: signed-apk/*-signed.apk
