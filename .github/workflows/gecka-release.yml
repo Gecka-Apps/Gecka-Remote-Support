@@ -19,7 +19,17 @@ name: Gecka release builds
 # right after checkout, so this file stays a thin layer over upstream.
 
 on:
+  # Test build, publishes nothing. Pick only what the test needs.
   workflow_dispatch:
+    inputs:
+      app:
+        type: choice
+        options: [both, full, quick]
+        default: both
+      windows: { type: boolean, default: true }
+      linux: { type: boolean, default: true }
+      macos: { type: boolean, default: true }
+      android: { type: boolean, default: true }
   push:
     tags:
       - "v[0-9]+.[0-9]+.[0-9]+*"
@@ -52,12 +62,28 @@ env:
     Install instructions and platform trust steps: see the [README](https://github.com/Gecka-Apps/Gecka-Remote-Support#readme).
 
 jobs:
+  plan:
+    runs-on: ubuntu-24.04
+    permissions: {}
+    outputs:
+      variants: ${{ steps.variants.outputs.json }}
+    steps:
+      - id: variants
+        env:
+          APP: ${{ inputs.app || 'both' }}
+        run: |
+          jq -nc --arg app "$APP" '[
+            { id: "full", slug: "geckaremotesupport", app: "GeckaRemoteSupport" },
+            { id: "quick", slug: "geckaquicksupport", app: "GeckaQuickSupport" }
+          ] | map(select($app == "both" or .id == $app))' | sed 's/^/json=/' >> "$GITHUB_OUTPUT"
+
   generate-bridge:
     uses: ./.github/workflows/bridge.yml
     with:
       use-cache: false
 
   build-temptopmostwindow:
+    if: github.event_name == 'push' || inputs.windows
     uses: ./.github/workflows/third-party-RustDeskTempTopMostWindow.yml
     with:
       upload-artifact: true
@@ -69,14 +95,13 @@ jobs:
   # ---------------------------------------------------------------- Windows
   windows:
     name: windows ${{ matrix.variant.id }}
-    needs: [generate-bridge, build-temptopmostwindow]
+    needs: [plan, generate-bridge, build-temptopmostwindow]
+    if: github.event_name == 'push' || inputs.windows
     runs-on: windows-2022
     strategy:
       fail-fast: false
       matrix:
-        variant:
-          - { id: full, slug: geckaremotesupport, app: GeckaRemoteSupport }
-          - { id: quick, slug: geckaquicksupport, app: GeckaQuickSupport }
+        variant: ${{ fromJSON(needs.plan.outputs.variants) }}
     env:
       VCPKG_DEFAULT_HOST_TRIPLET: x64-windows-static
     steps:
@@ -257,14 +282,13 @@ jobs:
   # ------------------------------------------------------------------ Linux
   linux:
     name: linux ${{ matrix.variant.id }}
-    needs: [generate-bridge]
+    needs: [plan, generate-bridge]
+    if: github.event_name == 'push' || inputs.linux
     runs-on: ubuntu-22.04
     strategy:
       fail-fast: false
       matrix:
-        variant:
-          - { id: full, slug: geckaremotesupport, app: GeckaRemoteSupport }
-          - { id: quick, slug: geckaquicksupport, app: GeckaQuickSupport }
+        variant: ${{ fromJSON(needs.plan.outputs.variants) }}
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
         with:
@@ -409,14 +433,13 @@ jobs:
   # ------------------------------------------------------------------ macOS
   macos:
     name: macos ${{ matrix.job.arch }} ${{ matrix.variant.id }}
-    needs: [generate-bridge]
+    needs: [plan, generate-bridge]
+    if: github.event_name == 'push' || inputs.macos
     runs-on: ${{ matrix.job.os }}
     strategy:
       fail-fast: false
       matrix:
-        variant:
-          - { id: full, slug: geckaremotesupport, app: GeckaRemoteSupport }
-          - { id: quick, slug: geckaquicksupport, app: GeckaQuickSupport }
+        variant: ${{ fromJSON(needs.plan.outputs.variants) }}
         job:
           - { arch: x86_64, os: macos-26-intel, target: x86_64-apple-darwin, extra: "" }
           - { arch: aarch64, os: macos-26, target: aarch64-apple-darwin, extra: "--screencapturekit" }
@@ -559,14 +582,13 @@ jobs:
   # Native lib per (variant, arch); the apk is assembled by the `android` job.
   android-lib:
     name: android lib ${{ matrix.variant.id }} ${{ matrix.job.arch }}
-    needs: [generate-bridge]
+    needs: [plan, generate-bridge]
+    if: github.event_name == 'push' || inputs.android
     runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
       matrix:
-        variant:
-          - { id: full, slug: geckaremotesupport, app: GeckaRemoteSupport }
-          - { id: quick, slug: geckaquicksupport, app: GeckaQuickSupport }
+        variant: ${{ fromJSON(needs.plan.outputs.variants) }}
         job:
           - { arch: aarch64, target: aarch64-linux-android, android: arm64-v8a }
           - { arch: armv7, target: armv7-linux-androideabi, android: armeabi-v7a }
@@ -710,14 +732,13 @@ jobs:
 
   android:
     name: android ${{ matrix.variant.id }}
-    needs: [android-lib]
+    needs: [plan, android-lib]
+    if: github.event_name == 'push' || inputs.android
     runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
       matrix:
-        variant:
-          - { id: full, slug: geckaremotesupport, app: GeckaRemoteSupport }
-          - { id: quick, slug: geckaquicksupport, app: GeckaQuickSupport }
+        variant: ${{ fromJSON(needs.plan.outputs.variants) }}
     steps:
       - name: Free Disk Space (Ubuntu)
         uses: jlumbroso/free-disk-space@54081f138730dfa15788a46383842cd2f914a1be # v1.3.1
