@@ -317,15 +317,14 @@ subst "$DESKTOP_SETTINGS" \
 # logo.png + logo_dark.png; light UI falls back to logo.png.
 
 echo "== Updates =="
-# The startup check POSTs a device fingerprint to api.rustdesk.com and offers the
-# official RustDesk. It is forced off through OVERWRITE_LOCAL_SETTINGS, injected
-# at the top of load_custom_client().
 # The Windows service has its own updater (src/updater.rs). It is on by default,
 # pointed at our releases, and only installs what our keys signed.
+# Nothing updates Linux and macOS: the startup check, pointed at our releases too,
+# shows a card with a download link. It is forced off elsewhere.
 UPD_NEEDLE='pub fn load_custom_client() {'
 grep -qF "$UPD_NEEDLE" src/common.rs || fail "load_custom_client signature moved in src/common.rs"
-FROM="$UPD_NEEDLE" perl -0pi -e 's/\Q$ENV{FROM}\E/$ENV{FROM}\n    \/\/ gecka: no startup check against api.rustdesk.com, service updates on by default\n    config::OVERWRITE_LOCAL_SETTINGS\n        .write()\n        .unwrap()\n        .insert("enable-check-update".to_owned(), "N".to_owned());\n    config::DEFAULT_SETTINGS\n        .write()\n        .unwrap()\n        .insert("allow-auto-update".to_owned(), "Y".to_owned());\n    #[cfg(windows)]\n    load_auto_update_policy();/' src/common.rs
-grep -qF 'gecka: no startup check' src/common.rs || fail "update settings injection had no effect"
+FROM="$UPD_NEEDLE" perl -0pi -e 's/\Q$ENV{FROM}\E/$ENV{FROM}\n    \/\/ gecka: startup check on Linux and macOS only, service updates on by default\n    #[cfg(not(any(target_os = "linux", target_os = "macos")))]\n    config::OVERWRITE_LOCAL_SETTINGS\n        .write()\n        .unwrap()\n        .insert("enable-check-update".to_owned(), "N".to_owned());\n    config::DEFAULT_SETTINGS\n        .write()\n        .unwrap()\n        .insert("allow-auto-update".to_owned(), "Y".to_owned());\n    #[cfg(windows)]\n    load_auto_update_policy();/' src/common.rs
+grep -qF 'gecka: startup check' src/common.rs || fail "update settings injection had no effect"
 
 # Machine-wide switch, written by the msi (AUTOUPDATE=0) or pushed by GPO. Read
 # again before every check, so that a GPO applies without a restart.
@@ -391,6 +390,21 @@ subst src/common.rs 'let response_url = resp.url;' ''
 subst src/common.rs \
     '["rustdesk", "rustdesk", "releases", "tag", release_id' \
     "[\"$UPDATE_REPO_OWNER\", \"$UPDATE_REPO_NAME\", \"releases\", \"tag\", release_id"
+
+# "New version" card of the home page, Linux and macOS.
+perl -0pi -e 's/(pub fn check_software_update\(\) \{\s+if is_custom_client\(\))( \{)/$1 && !cfg!(any(target_os = "linux", target_os = "macos"))$2/' src/common.rs
+grep -qF 'if is_custom_client() && !cfg!(any(target_os = "linux", target_os = "macos")) {' src/common.rs \
+    || fail "check_software_update moved in src/common.rs"
+perl -0pi -e 's/(void checkUpdate\(\) \{\s+if \(!isWeb\) \{\s+if \()!bind\.isCustomClient\(\)\)/$1isLinux || isMacOS)/' flutter/lib/common.dart
+grep -qF 'if (isLinux || isMacOS) {' flutter/lib/common.dart || fail "checkUpdate moved in flutter/lib/common.dart"
+HOME_PAGE=flutter/lib/desktop/pages/desktop_home_page.dart
+perl -0pi -e 's/if \(!bind\.isCustomClient\(\) &&(\s+updateUrl\.isNotEmpty)/if ((isLinux || isMacOS) &&$1/' "$HOME_PAGE"
+grep -qF 'if ((isLinux || isMacOS) &&' "$HOME_PAGE" || fail "update card moved in $HOME_PAGE"
+subst "$HOME_PAGE" "bind.mainUriPrefixSync().contains('rustdesk')" "bind.mainUriPrefixSync().contains('$URL_SCHEME')"
+subst "$HOME_PAGE" '(isWindows || isMacOS) && bind.mainIsInstalled()' 'isWindows'
+subst "$HOME_PAGE" 'https://rustdesk.com/download' "https://github.com/$UPDATE_REPO_OWNER/$UPDATE_REPO_NAME#download"
+subst "$HOME_PAGE" 'new-version-of-{${bind.mainGetAppNameSync()}}-tip' "new-version-of-{$APP_DISPLAY_NAME}-tip"
+subst "$DESKTOP_SETTINGS" 'if (!isWeb && !bind.isCustomClient())' 'if (isLinux || isMacOS)'
 
 # Both products ship in the same release: each has its own manifest, and the
 # package id inside it is signed.

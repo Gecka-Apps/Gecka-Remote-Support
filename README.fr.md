@@ -87,6 +87,8 @@ Pour recevoir les mises à jour, installez plutôt les apps depuis notre dépôt
 
 ### Linux
 
+Sous Linux et macOS, l'app signale au démarrage qu'une nouvelle version est disponible ; l'installation reste manuelle.
+
 Les paquets Linux ne sont pas signés (la plateforme ne l'exige pas). Installez le `.deb` / `.rpm` avec votre gestionnaire de paquets, rendez l'AppImage exécutable (`chmod +x`) et lancez-la, ou installez le bundle Flatpak avec `flatpak install`.
 
 ## À propos de ces builds

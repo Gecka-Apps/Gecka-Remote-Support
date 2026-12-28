@@ -87,6 +87,8 @@ To receive updates, install the apps from our F-Droid repository instead: [fdroi
 
 ### Linux
 
+On Linux and macOS, the app tells you at startup when a new version is available; installing it stays manual.
+
 Linux packages are not code-signed (the platform does not require it). Install the `.deb` / `.rpm` with your package manager, make the AppImage executable (`chmod +x`) and run it, or install the Flatpak bundle with `flatpak install`.
 
 ## About these builds
