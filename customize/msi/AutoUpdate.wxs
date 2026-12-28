@@ -1,0 +1,22 @@
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
+	<?include ../Includes.wxi?>
+
+	<!-- AUTOUPDATE=0 (or N) turns the client's automatic updates off for the whole machine.
+		 Without it, the choice of the previous install is kept. AUTOUPDATE=1 drops that choice.
+		 The value can also be pushed by GPO, as a string or a DWORD ("#0" when read back). -->
+	<Fragment>
+		<Property Id="AUTOUPDATE" Secure="yes" />
+		<Property Id="PREVIOUSAUTOUPDATE" Secure="yes">
+			<RegistrySearch Id="AutoUpdateSearch" Root="HKLM" Key="Software\$(var.Product)" Name="AUTOUPDATE" Type="raw" />
+		</Property>
+		<SetProperty Action="SetSavedAutoUpdateValue" Id="AUTOUPDATE" Value="[PREVIOUSAUTOUPDATE]" After="AppSearch" Sequence="first" Condition="NOT AUTOUPDATE AND PREVIOUSAUTOUPDATE" />
+
+		<DirectoryRef Id="INSTALLFOLDER_INNER">
+			<Component Id="Product.Registry.AutoUpdate" Guid="761CE705-715D-487E-8CE3-8ACD1213DA31" Condition="AUTOUPDATE=&quot;0&quot; OR AUTOUPDATE=&quot;#0&quot; OR AUTOUPDATE~=&quot;N&quot;">
+				<RegistryKey Root="HKLM" Key="Software\$(var.Product)">
+					<RegistryValue Type="string" Name="AUTOUPDATE" Value="0" KeyPath="yes" />
+				</RegistryKey>
+			</Component>
+		</DirectoryRef>
+	</Fragment>
+</Wix>

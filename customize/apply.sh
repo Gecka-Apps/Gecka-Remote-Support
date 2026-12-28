@@ -299,8 +299,40 @@ echo "== Updates =="
 # pointed at our releases, and only installs what our keys signed.
 UPD_NEEDLE='pub fn load_custom_client() {'
 grep -qF "$UPD_NEEDLE" src/common.rs || fail "load_custom_client signature moved in src/common.rs"
-FROM="$UPD_NEEDLE" perl -0pi -e 's/\Q$ENV{FROM}\E/$ENV{FROM}\n    \/\/ gecka: no startup check against api.rustdesk.com, service updates on by default\n    config::OVERWRITE_LOCAL_SETTINGS\n        .write()\n        .unwrap()\n        .insert("enable-check-update".to_owned(), "N".to_owned());\n    config::DEFAULT_SETTINGS\n        .write()\n        .unwrap()\n        .insert("allow-auto-update".to_owned(), "Y".to_owned());/' src/common.rs
+FROM="$UPD_NEEDLE" perl -0pi -e 's/\Q$ENV{FROM}\E/$ENV{FROM}\n    \/\/ gecka: no startup check against api.rustdesk.com, service updates on by default\n    config::OVERWRITE_LOCAL_SETTINGS\n        .write()\n        .unwrap()\n        .insert("enable-check-update".to_owned(), "N".to_owned());\n    config::DEFAULT_SETTINGS\n        .write()\n        .unwrap()\n        .insert("allow-auto-update".to_owned(), "Y".to_owned());\n    #[cfg(windows)]\n    load_auto_update_policy();/' src/common.rs
 grep -qF 'gecka: no startup check' src/common.rs || fail "update settings injection had no effect"
+
+# Machine-wide switch, written by the msi (AUTOUPDATE=0) or pushed by GPO. Read
+# again before every check, so that a GPO applies without a restart.
+cat >> src/common.rs <<'EOF'
+
+/// Turns the automatic updates off, and greys the setting out, when AUTOUPDATE is
+/// 0 or N in HKLM\Software\<app name>.
+#[cfg(windows)]
+pub fn load_auto_update_policy() {
+    use winreg::{enums::HKEY_LOCAL_MACHINE, RegKey};
+    let off = RegKey::predef(HKEY_LOCAL_MACHINE)
+        .open_subkey(format!("Software\\{}", get_app_name()))
+        .map_or(false, |key| {
+            key.get_value::<String, _>("AUTOUPDATE")
+                .map_or(false, |v| v == "0" || v.eq_ignore_ascii_case("n"))
+                || key.get_value::<u32, _>("AUTOUPDATE").map_or(false, |v| v == 0)
+        });
+    let mut settings = config::OVERWRITE_SETTINGS.write().unwrap();
+    if off {
+        settings.insert("allow-auto-update".to_owned(), "N".to_owned());
+    } else {
+        settings.remove("allow-auto-update");
+    }
+}
+EOF
+subst src/updater.rs \
+    'if !(manually || config::Config::get_bool_option(keys::OPTION_ALLOW_AUTO_UPDATE)) {' \
+    '#[cfg(windows)] crate::common::load_auto_update_policy(); if !(manually || config::Config::get_bool_option(keys::OPTION_ALLOW_AUTO_UPDATE)) {'
+command cp customize/msi/AutoUpdate.wxs res/msi/Package/Components/
+subst res/msi/Package/Package.wxs \
+    '<ComponentRef Id="Product.Registry.InstallFolder" />' \
+    '<ComponentRef Id="Product.Registry.InstallFolder" /><ComponentRef Id="Product.Registry.AutoUpdate" />'
 
 # Version the updater compares with the latest release: the tag being built, so
 # that a Gecka fix on the same upstream version (v1.5.5-1 to -9) is offered.
